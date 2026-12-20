@@ -13,12 +13,19 @@ android {
         minSdk = 21
         targetSdk = 22
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.2.0"
+        // Only English strings from libraries (the app itself is English); trims resources.arsc.
+        resourceConfigurations += listOf("en")
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 shrinks the code and resources: this is what gets the APK well under the debug size.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Signed with the standard debug key so the release APK installs directly (sideloading, not Play).
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -31,6 +38,11 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    lint {
+        // The tablet runs Android 5.1 (targetSdk 22 on purpose); Play-store style checks do not apply to a sideloaded app.
+        checkReleaseBuilds = false
+        abortOnError = false
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -66,4 +78,5 @@ dependencies {
     implementation("com.caverock:androidsvg:1.4")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20231013") // android.jar only has stubs of org.json in unit tests
 }

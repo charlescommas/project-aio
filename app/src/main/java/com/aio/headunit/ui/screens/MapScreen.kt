@@ -128,7 +128,6 @@ private fun MapContent(
     val files = ui.files!!
 
     var follow by rememberSaveable { mutableStateOf(true) }
-    var night by rememberSaveable { mutableStateOf(true) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var pin by remember { mutableStateOf<GeoPoint?>(null) }
     var heading by remember { mutableStateOf(0f) }
@@ -141,7 +140,7 @@ private fun MapContent(
     BackHandler(enabled = searching) { searching = false }
     BackHandler(enabled = !searching && pin != null) { pin = null }
 
-    LaunchedEffect(night) { host.setNight(night) }
+    LaunchedEffect(ui.isNight) { host.setNight(ui.isNight) }
     LaunchedEffect(ui.route) { host.setRoute(ui.route) }
     LaunchedEffect(ui.destination) { host.setDestination(ui.destination?.point) }
     LaunchedEffect(ui.location) {
@@ -179,7 +178,12 @@ private fun MapContent(
                 follow = true
                 ui.location?.let { host.center(it, FOLLOW_ZOOM) }
             }, tint = if (follow) Accent else Color.White)
-            RoundButton(R.drawable.ic_navigation, if (night) "Day map" else "Night map", { night = !night }, tint = if (night) Accent else Color.White)
+            RoundButton(R.drawable.ic_navigation, "Map theme: ${ui.themeMode.label}", { vm.cycleThemeMode() }, tint = if (ui.isNight) Accent else Color.White)
+            Text(
+                ui.themeMode.label,
+                Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(12.dp)).background(PanelColor).padding(horizontal = 10.dp, vertical = 4.dp),
+                fontSize = 14.sp,
+            )
         }
 
         // Turn banner
@@ -236,7 +240,7 @@ private fun MapContent(
             if (ui.destination != null) {
                 TripCard(
                     name = ui.destination!!.name,
-                    distance = if (ui.route != null) formatDistance(ui.remainingM) else null,
+                    distance = if (ui.route != null) formatDistance(ui.remainingM) + (if (ui.route!!.online) " (online route)" else "") else null,
                     time = if (ui.route != null) formatDuration(ui.remainingS) else null,
                     eta = if (ui.route != null) SimpleDateFormat("HH:mm", Locale.getDefault())
                         .format(Date(System.currentTimeMillis() + (ui.remainingS * 1000).toLong())) else null,
@@ -431,6 +435,9 @@ private fun SearchPanel(vm: NavigationViewModel, onPick: (Place) -> Unit, onClos
         if (!vm.canSearch) {
             Text("Place search data (places.db) not found. You can still long-press the map to pick a destination.", color = AudaColors.Muted, modifier = Modifier.padding(16.dp))
         }
+        if (ui.useInternet && query.length >= 3) {
+            Text("Online results appear when the hotspot is connected.", color = AudaColors.Muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
         val shortcuts = buildList {
             vm.saved.home?.let { add(it) }
             vm.saved.work?.let { add(it) }
@@ -449,7 +456,7 @@ private fun SearchPanel(vm: NavigationViewModel, onPick: (Place) -> Unit, onClos
                         Text(place.name, fontSize = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val here = ui.location
                         val sub = listOfNotNull(
-                            place.kind.takeIf { it.isNotBlank() && it != "pin" },
+                            place.kind.takeIf { it.isNotBlank() && it != "pin" }?.let { if (it == "online") "online" else it },
                             here?.let { formatDistance(com.aio.headunit.maps.distanceM(it, place.point)) },
                         ).joinToString("  ·  ")
                         if (sub.isNotEmpty()) Text(sub, color = AudaColors.Muted)

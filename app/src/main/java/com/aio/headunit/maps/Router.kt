@@ -36,6 +36,8 @@ class Route(
     /** Seconds from the start at each point. */
     val timeCum: FloatArray,
     val steps: List<Step>,
+    /** True when this route came from the internet (OSRM) instead of the offline graph. */
+    val online: Boolean = false,
 ) {
     val size get() = lat.size
     val totalDistance get() = distCum.last().toDouble()

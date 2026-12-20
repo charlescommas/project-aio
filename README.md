@@ -6,7 +6,9 @@ Landscape dashboard with two big tiles:
 - **Music** - the Auda player (library from the memory card, queue, playlists, lyrics, sleep timer).
 - **Maps** - fully offline map of Jabodetabek, GPS position, offline routing, place search. No spoken directions.
 
-A now-playing strip is shown on the dashboard and on the map.
+The dashboard also has a GPS speedometer, an **oil-change reminder** (distance counted from GPS; tap it to set the interval, reset after a change, or switch internet use on/off) and a **map theme** chip (Auto = day/night by sunrise and sunset, Day, Night). A now-playing strip is shown on the dashboard and on the map.
+
+**Internet (optional, e.g. phone hotspot):** when connected, search also shows online places (Photon) and, if the offline map cannot route, a route is fetched from the public OSRM server. Only the search text or the two route coordinates are sent. Off switch: dashboard, oil card, "Use internet when available".
 
 ## Build
 
@@ -14,7 +16,7 @@ A now-playing strip is shown on the dashboard and on the map.
 ./gradlew assembleDebug        # needs JDK 17 and the Android SDK (local.properties: sdk.dir=...)
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`. Sideload it on the tablet (min Android 5.0 / API 21).
+Two APKs are built: `app/build/outputs/apk/release/app-release.apk` (shrunk with R8, about 2-3 MB, signed with the debug key so it installs directly) and `.../debug/app-debug.apk` (about 13 MB, a fallback). Sideload either on the tablet (min Android 5.0 / API 21). GitHub Actions builds both: artifacts `headunit-apk` and `headunit-debug-apk`.
 
 ## Offline map data (one-time, on the PC)
 

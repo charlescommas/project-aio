@@ -47,6 +47,8 @@ import com.aio.headunit.ui.screens.PlaylistActions
 import com.aio.headunit.ui.screens.PlaylistDetailScreen
 import com.aio.headunit.ui.screens.PlaylistsScreen
 import com.aio.headunit.ui.screens.QueueScreen
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.aio.headunit.maps.NavigationViewModel
 import com.aio.headunit.ui.screens.DashboardScreen
 import com.aio.headunit.ui.screens.MapScreen
 import com.aio.headunit.ui.theme.AudaColors
@@ -80,8 +82,16 @@ fun HeadUnitApp(
             var openNowPlaying by rememberSaveable { mutableStateOf(false) }
             val player by viewModel.player.state.collectAsStateWithLifecycle()
             val position by viewModel.player.position.collectAsStateWithLifecycle()
+            val nav: NavigationViewModel = viewModel()
+            val navUi by nav.ui.collectAsStateWithLifecycle()
+            LaunchedEffect(Unit) { nav.startLocation() }
             when (screen) {
                 Screen.Home -> DashboardScreen(
+                    nav = navUi,
+                    onCycleTheme = nav::cycleThemeMode,
+                    onOilInterval = nav::setOilInterval,
+                    onOilReset = nav::resetOil,
+                    onUseInternet = nav::setUseInternet,
                     player = player,
                     positionMs = position,
                     onMusic = { openNowPlaying = false; screen = Screen.Music },

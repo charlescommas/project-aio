@@ -1,4 +1,4 @@
-name: Build debug APK
+name: Build APKs
 
 # Runs on pushes to the default branches and on demand (Actions tab -> Run workflow).
 # Deliberately no pull_request trigger, to keep free-tier minutes low.
@@ -26,11 +26,20 @@ jobs:
       # Caches Gradle dependencies and build cache between runs.
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
+      - name: Build APKs
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease assembleDebug --no-daemon
 
+      # The small, shrunk build (about 2-3 MB). Signed with the debug key, so it installs directly.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: headunit-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 14
+          if-no-files-found: error
+
+      # Fallback if the shrunk build ever misbehaves on the tablet (about 13 MB, not shrunk).
       - uses: actions/upload-artifact@v4
         with:
           name: headunit-debug-apk

@@ -4,6 +4,9 @@ import android.app.Application
 import android.location.Location
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.aio.headunit.drive.DriveStats
+import com.aio.headunit.drive.Sun
+import com.aio.headunit.drive.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +31,13 @@ data class NavUi(
     val nextStep: Step? = null,
     val nextStepM: Double = 0.0,
     val arrived: Boolean = false,
+    // Driving stats and preferences (shown on the dashboard)
+    val odometerKm: Double = 0.0,
+    val oilRemainingKm: Double = 0.0,
+    val oilIntervalKm: Int = 5000,
+    val themeMode: ThemeMode = ThemeMode.AUTO,
+    val isNight: Boolean = true,
+    val useInternet: Boolean = true,
 )
 
 class NavigationViewModel(app: Application) : AndroidViewModel(app) {
@@ -37,6 +47,7 @@ class NavigationViewModel(app: Application) : AndroidViewModel(app) {
 
     val saved = SavedPlaces(app)
     val locationSource = LocationSource(app)
+    private val stats = DriveStats(app)
 
     private var router: Router? = null
     private var search: PlaceSearch? = null
@@ -44,10 +55,26 @@ class NavigationViewModel(app: Application) : AndroidViewModel(app) {
     private var routeJob: Job? = null
     private var offRouteCount = 0
     private var started = false
+    private var locationStarted = false
     private var needReroute = false
 
     /** Finds the data files and loads the router in the background. Safe to call repeatedly. */
+    init {
+        _ui.value = _ui.value.copy(
+            odometerKm = stats.odometerKm, oilRemainingKm = stats.oilRemainingKm, oilIntervalKm = stats.oilIntervalKm,
+            themeMode = stats.themeMode, useInternet = stats.online, isNight = computeNight(stats.themeMode, null),
+        )
+    }
+
+    /** GPS only (speed, odometer, day/night). Cheap, so the dashboard starts it right away. */
+    fun startLocation() {
+        if (locationStarted) return
+        locationStarted = true
+        viewModelScope.launch { locationSource.updates().collect(::onLocation) }
+    }
+
     fun start() {
+        startLocation()
         if (started) return
         started = true
         loadJob = viewModelScope.launch {
@@ -60,14 +87,55 @@ class NavigationViewModel(app: Application) : AndroidViewModel(app) {
                     .onFailure { _ui.value = _ui.value.copy(error = "Routing data could not be loaded: ${it.message}") }
             }
         }
-        viewModelScope.launch { locationSource.updates().collect(::onLocation) }
     }
 
     val canSearch get() = search != null
     val canRoute get() = router != null
 
-    suspend fun searchPlaces(query: String): List<Place> =
-        search?.search(query, _ui.value.location) ?: emptyList()
+    /** Offline results first; when the hotspot is on and allowed, online places are added after them. */
+    suspend fun searchPlaces(query: String): List<Place> {
+        val here = _ui.value.location
+        val offline = search?.search(query, here) ?: emptyList()
+        if (!internetUsable() || query.trim().length < 3) return offline
+        val online = runCatching { Online.search(query, here) }.getOrDefault(emptyList())
+            .filter { o -> offline.none { distanceM(it.point, o.point) < 80 && o.name.startsWith(it.name, ignoreCase = true) } }
+        return offline + online
+    }
+
+    private fun internetUsable() = stats.online && Online.isConnected(getApplication())
+
+    // ---- dashboard settings -------------------------------------------------------------------
+
+    fun cycleThemeMode() = setThemeMode(stats.themeMode.next())
+
+    fun setThemeMode(mode: ThemeMode) {
+        stats.setTheme(mode)
+        _ui.value = _ui.value.copy(themeMode = mode, isNight = computeNight(mode, _ui.value.location))
+    }
+
+    fun setUseInternet(on: Boolean) {
+        stats.setOnline(on)
+        _ui.value = _ui.value.copy(useInternet = on)
+    }
+
+    fun setOilInterval(km: Int) {
+        stats.setInterval(km)
+        _ui.value = _ui.value.copy(oilIntervalKm = stats.oilIntervalKm, oilRemainingKm = stats.oilRemainingKm)
+    }
+
+    fun resetOil() {
+        stats.resetOil()
+        _ui.value = _ui.value.copy(oilRemainingKm = stats.oilRemainingKm)
+    }
+
+    private fun computeNight(mode: ThemeMode, at: GeoPoint?): Boolean = when (mode) {
+        ThemeMode.NIGHT -> true
+        ThemeMode.DAY -> false
+        ThemeMode.AUTO -> {
+            val now = System.currentTimeMillis()
+            !(if (at != null) Sun.isDaylight(at.lat, at.lon, now) else Sun.isDaylightByClock(now))
+        }
+    }
 
     fun setDestination(place: Place) {
         saved.addRecent(place)
@@ -90,18 +158,22 @@ class NavigationViewModel(app: Application) : AndroidViewModel(app) {
         val dest = state.destination ?: return
         val from = state.location
         val r = router
-        if (r == null) {
-            _ui.value = state.copy(error = "Routing data not found on the memory card.")
+        if (from == null) {
+            _ui.value = state.copy(error = "Waiting for a GPS fix…")
             return
         }
-        if (from == null) {
-            _ui.value = state.copy(error = "Waiting for a GPS fixâ€¦")
+        if (r == null && !internetUsable()) {
+            _ui.value = state.copy(error = "Routing data not found on the memory card.")
             return
         }
         routeJob?.cancel()
         _ui.value = state.copy(routing = true, error = null)
         routeJob = viewModelScope.launch {
-            val route = withContext(Dispatchers.Default) { runCatching { r.route(from, dest.point) }.getOrNull() }
+            var route = if (r == null) null else withContext(Dispatchers.Default) { runCatching { r.route(from, dest.point) }.getOrNull() }
+            // No offline route (outside the map, or no road link): try the internet if allowed.
+            if (route == null && internetUsable()) {
+                route = withContext(Dispatchers.IO) { runCatching { Online.route(from, dest.point) }.getOrNull() }
+            }
             offRouteCount = 0
             needReroute = false
             _ui.value = if (route == null) {
@@ -115,7 +187,12 @@ class NavigationViewModel(app: Application) : AndroidViewModel(app) {
     private fun onLocation(loc: Location) {
         val p = GeoPoint(loc.latitude, loc.longitude)
         val speed = if (loc.hasSpeed()) loc.speed * 3.6f else 0f
-        var s = _ui.value.copy(location = p, speedKmh = speed)
+        stats.onFix(loc)
+        var s = _ui.value.copy(
+            location = p, speedKmh = speed,
+            odometerKm = stats.odometerKm, oilRemainingKm = stats.oilRemainingKm,
+            isNight = computeNight(stats.themeMode, p),
+        )
         val route = s.route
         if (route != null && !s.routing) {
             s = progress(s, p, s.progressIndex)
@@ -176,6 +253,7 @@ class NavigationViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        stats.save()
         search?.close()
     }
 
